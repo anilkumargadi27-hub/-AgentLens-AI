@@ -215,3 +215,19 @@ def test_sdk_boundary(tmp_path, monkeypatch):
         assert "[EMAIL]" in answer and usage["cached"] == cached
         assert usage["output_tokens"] == 8
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "status,detail,kind",
+    [
+        (400, "API_KEY_INVALID", "key_invalid"),
+        (403, "Your API key was reported as leaked", "key_blocked"),
+        (429, "quota exceeded", "rate_or_quota"),
+        (404, "unknown", "model_unavailable"),
+        (503, "busy", "busy"),
+    ],
+)
+def test_sanitized_failure_category(status, detail, kind):
+    exc = RuntimeError(detail + " private customer input")
+    exc.code = status
+    assert model.failure_kind(exc) == (status, kind)

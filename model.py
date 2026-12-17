@@ -10,7 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+import structlog
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from engine import mask
 
@@ -18,6 +19,47 @@ MODEL = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
 LIMIT = threading.BoundedSemaphore(2)
 CACHE = Path(".cache")
 Score = Annotated[int, Field(ge=1, le=5)]
+
+
+def failure_kind(exc):
+    """Classify SDK failures without logging raw messages, inputs or URLs."""
+    status = getattr(exc, "code", None)
+    if not isinstance(status, int):
+        status = 0
+    detail = str(exc).lower()
+    for pattern, label in [
+        ("reported as leaked", "key_blocked"),
+        ("api_key_invalid", "key_invalid"),
+        ("api key not valid", "key_invalid"),
+        ("api_key_expired", "key_expired"),
+        ("api_key_service_blocked", "service_restricted"),
+        ("api_key_ip_address_blocked", "ip_restricted"),
+        ("api_key_http_referrer_blocked", "referrer_restricted"),
+        ("service_disabled", "service_disabled"),
+        ("user location is not supported", "unsupported_region"),
+        ("free_tier", "free_tier_quota"),
+        ("billing", "billing"),
+        ("certificate_verify_failed", "tls_verification"),
+        ("response_schema", "schema_rejected"),
+        ("response_json_schema", "schema_rejected"),
+        ("timed out", "timeout"),
+    ]:
+        if pattern in detail:
+            return status, label
+    if isinstance(exc, ValidationError):
+        return status, "output_schema"
+    if isinstance(exc, KeyError):
+        return status, "configuration"
+    if isinstance(exc, ValueError):
+        return status, "invalid_response"
+    return status, {
+        400: "request_invalid",
+        401: "unauthorized",
+        403: "access_denied",
+        404: "model_unavailable",
+        429: "rate_or_quota",
+        503: "busy",
+    }.get(status, "provider" if status else "client")
 
 
 class Strict(BaseModel):
@@ -156,9 +198,16 @@ def invoke(task, policy, body, schema):
                 temp.write_text(json.dumps([value.model_dump(), stats]))
                 temp.replace(dest)
                 return value, stats
-            except Exception:
-                if attempt == 2:
-                    raise RuntimeError("Gemini request failed") from None
+            except Exception as exc:
+                status, kind = failure_kind(exc)
+                structlog.get_logger().warning(
+                    "gemini_request_failed",
+                    status=status,
+                    kind=kind,
+                    attempt=attempt + 1,
+                )
+                if attempt == 2 or (400 <= status < 500 and status not in (408, 429)):
+                    raise RuntimeError("Gemini request failed: " + kind) from None
                 time.sleep(2**attempt)
 
 
