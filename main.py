@@ -17,9 +17,11 @@ from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
+import run_once
 from engine import mask, names, pipeline
 
 app = FastAPI(title="AgentLens AI")
+run_once.install(app)
 log = structlog.get_logger()
 key = os.getenv("JWT_SECRET") or secrets.token_hex(40)
 lim = Limiter(key_func=get_remote_address)

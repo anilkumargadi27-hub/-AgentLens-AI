@@ -84,6 +84,7 @@ class State(TypedDict, total=False):
     answer: str
     live: bool
     interactive: bool
+    evaluation: dict
     intent: str
     sentiment: str
     resolved: bool
@@ -122,6 +123,10 @@ def conversation(s):
 
 
 def judge(s):
+    if s.get("evaluation"):
+        return {
+            k: s["evaluation"][k] for k in ["scores", "rationale", "failure", "usage"]
+        }
     if s.get("live"):
         from model import assess
 
@@ -182,6 +187,8 @@ def judge(s):
 
 
 def grounding(s):
+    if s.get("evaluation"):
+        return {"claims": s["evaluation"]["claims"]}
     if s.get("live"):
         from model import verify
 
