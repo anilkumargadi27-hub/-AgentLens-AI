@@ -222,6 +222,7 @@ def analyze(request: Request, body: Input, u=Depends(user)):
                         question=mask(body.question),
                         answer=mask(body.answer),
                         live=mode,
+                        interactive=True,
                     ),
                     stream_mode="updates",
                 ):
@@ -294,7 +295,10 @@ def active_reply(request: Request, body: Question, u=Depends(user)):
 
         try:
             answer, used = reply(
-                q, versions[version], context if version == "v2" else ""
+                q,
+                versions[version],
+                context if version == "v2" else "",
+                interactive=True,
             )
         except Exception:
             log.warning("using_local_reply")

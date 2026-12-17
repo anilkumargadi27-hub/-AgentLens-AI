@@ -183,7 +183,8 @@ def test_active_prompt(client, monkeypatch):
     assert ask().json()["version"] == "v1"
 
 
-def test_sdk_boundary(tmp_path, monkeypatch):
+@pytest.mark.parametrize("busy", [False, True])
+def test_sdk_boundary(tmp_path, monkeypatch, busy):
     """Exercise the installed SDK's request types with a network-free test double."""
     from contextlib import nullcontext
     from types import SimpleNamespace
@@ -192,10 +193,16 @@ def test_sdk_boundary(tmp_path, monkeypatch):
 
     monkeypatch.setattr(model, "CACHE", tmp_path)
     monkeypatch.setenv("GEMINI_API_KEY", "fixture")
+    monkeypatch.setattr(model, "cooldown_until", 0)
+    monkeypatch.setattr(model.time, "sleep", lambda x: None)
     calls = []
 
     def generate(**kwargs):
         calls.append(kwargs)
+        if busy and len(calls) == 1:
+            problem = RuntimeError("busy")
+            problem.code = 503
+            raise problem
         assert "a@example.org" not in kwargs["contents"]
         assert "[EMAIL]" in kwargs["contents"]
         assert kwargs["config"].response_json_schema
@@ -211,10 +218,15 @@ def test_sdk_boundary(tmp_path, monkeypatch):
 
     monkeypatch.setattr(genai, "Client", factory)
     for cached in [False, True]:
-        answer, usage = model.reply("Help a@example.org", "support", "")
+        answer, usage = model.reply(
+            "Help a@example.org", "support", "", interactive=True
+        )
         assert "[EMAIL]" in answer and usage["cached"] == cached
         assert usage["output_tokens"] == 8
-    assert len(calls) == 1
+    assert [x["model"] for x in calls] == (
+        [model.MODEL, model.LITE] if busy else [model.MODEL]
+    )
+    assert usage["model"] == calls[-1]["model"]
 
 
 @pytest.mark.parametrize(

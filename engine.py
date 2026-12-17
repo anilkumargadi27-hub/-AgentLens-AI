@@ -83,6 +83,7 @@ class State(TypedDict, total=False):
     question: str
     answer: str
     live: bool
+    interactive: bool
     intent: str
     sentiment: str
     resolved: bool

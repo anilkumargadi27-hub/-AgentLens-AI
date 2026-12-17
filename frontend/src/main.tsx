@@ -1121,6 +1121,7 @@ function Play({
         answer: string;
         version: string;
         usage: null | {
+          model: string;
           cached: boolean;
           cost: number;
           ms: number;
@@ -1133,7 +1134,9 @@ function Play({
         r.version +
           " · " +
           (r.usage
-            ? (r.usage.cached ? "Cached run" : "Gemini") +
+            ? (r.usage.cached
+                ? "Cached run · " + r.usage.model
+                : r.usage.model) +
               " · " +
               r.usage.input_tokens +
               " in / " +
@@ -1222,6 +1225,7 @@ function Play({
               (
                 data as {
                   usage?: {
+                    model: string;
                     cached: boolean;
                     cost: number;
                     ms: number;
@@ -1240,6 +1244,8 @@ function Play({
                     usage
                       .map(
                         (x) =>
+                          x.model +
+                          " · " +
                           x.input_tokens +
                           " in / " +
                           x.output_tokens +
