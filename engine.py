@@ -65,7 +65,7 @@ def mask(text):
         ("ID", r"(?<!\d)\d{4}[ -]?\d{4}[ -]?\d{4}(?!\d)"),
         (
             "ADDRESS",
-            r"\b(?:(?:address|ship to|flat|house no)\s*[:#-]?\s*|\d+\s+[\w ]+\s+(?:road|street|lane|nagar)\b)[^\n;]*",
+            r"(?<!\[)\b(?:(?:address\b|ship to\b|flat\b|house no\b)\s*[:#-]?\s*|\d+\s+[\w ]+\s+(?:road|street|lane|nagar)\b)[^\n;]*",
         ),
     ]:
         text = re.sub(pattern, "[" + name + "]", text, flags=re.IGNORECASE)

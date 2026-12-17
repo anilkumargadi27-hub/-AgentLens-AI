@@ -79,6 +79,14 @@ type Metrics = {
   cost: number;
 };
 type Overview = {
+  benchmark?: {
+    completed: string;
+    requests: number;
+    tokens: number;
+    cost: number;
+    cache_hits: number;
+    macro_f1: number;
+  } | null;
   nodes: string[];
   metrics: Metrics;
   role: string;
@@ -366,13 +374,13 @@ function App() {
     </>
   );
 }
-function Count({ v }: { v: number }) {
+function Count({ v, digits = 2 }: { v: number; digits?: number }) {
   const [x, set] = state(0);
   useEffect(() => {
     const a = animate(0, v, { duration: 0.55, onUpdate: set });
     return () => a.stop();
   }, [v]);
-  return <>{x.toFixed(2)}</>;
+  return <>{x.toFixed(digits)}</>;
 }
 function Wave() {
   return (
@@ -470,8 +478,18 @@ function Home({
             </div>
             <strong>
               {i === 3 ? "$" : ""}
-              <Count v={[m.rate, m.hall, m.p95, m.cost][i]} />
-              {["%", "%", " ms", ""][i]}
+              <Count
+                digits={i === 3 ? 4 : 2}
+                v={
+                  [
+                    m.rate,
+                    m.hall,
+                    i === 2 && d.benchmark ? m.p95 / 1000 : m.p95,
+                    m.cost,
+                  ][i]
+                }
+              />
+              {["%", "%", d.benchmark ? " s" : " ms", ""][i]}
             </strong>
             <small>
               {
@@ -479,7 +497,7 @@ function Home({
                   m.passed + " passed review",
                   rows.filter((r) => r.check.hallucination).length +
                     " flagged replies",
-                  "End-to-end analysis",
+                  d.benchmark ? "Judge batch" : "End-to-end analysis",
                   "Model usage · USD",
                 ][i]
               }
@@ -595,6 +613,25 @@ function Home({
       </div>
       <Stages d={d} />
       <RunTrend />
+      {d.benchmark && (
+        <div className="panel">
+          <div className="row">
+            <h2>Gemini benchmark</h2>
+            <a href="/api/benchmark" download>
+              Download results ↓
+            </a>
+          </div>
+          <p>
+            {d.mode} · {new Date(d.benchmark.completed).toLocaleString()} ·{" "}
+            {d.benchmark.macro_f1}% macro F1
+          </p>
+          <small>
+            {d.benchmark.requests} recorded responses · {d.benchmark.cache_hits}{" "}
+            cache hits · {d.benchmark.tokens.toLocaleString()} tokens ·
+            estimated model cost ${d.benchmark.cost.toFixed(4)}
+          </small>
+        </div>
+      )}
       <div className="panel">
         <div className="row">
           <h2>Recent evaluations</h2>
@@ -1019,8 +1056,20 @@ function Experiments({ d }: { d: Overview }) {
           {d.summary}{" "}
           {d.mode.startsWith("Local")
             ? "Local replay compares first-sentence and full-policy retrieval. No Gemini calls."
-            : ""}
+            : "The candidate changes the prompt and adds retrieved policy evidence. Each version answered the same questions. The judge received no version labels."}
         </p>
+        {e.blocked.includes("cost") && e.metrics[0].cost > 0 && (
+          <div className="box">
+            <b>
+              Promotion paused · estimated cost increased{" "}
+              {((e.metrics[1].cost / e.metrics[0].cost - 1) * 100).toFixed(2)}%
+            </b>
+            <p>
+              The limit is 20%. The baseline stays active. The candidate is
+              available for review in Prompt Lab.
+            </p>
+          </div>
+        )}
         <div className="two">
           {e.metrics.map((m, i) => (
             <div className="box" key={i}>
@@ -1462,10 +1511,11 @@ function Architecture({ d }: { d: Overview }) {
       <div className="panel">
         <h2>How to read these results</h2>
         <p>
-          All data is synthetic. The current snapshot uses {d.mode}. Local rules
-          share vocabulary with the fixtures. Repeated templates and the same
-          retrieval system on both sides can inflate agreement. A passing result
-          does not establish real-world accuracy.
+          ShopEase examples are synthetic. This snapshot uses {d.mode}.{" "}
+          {d.benchmark
+            ? "Gemini generated both versions separately. The same model judged shuffled examples in groups without ground-truth or version labels. Overview latency is the judge batch duration and its cost is divided across examples. Experiments measures individual reply generation. Shared templates and model self-evaluation can inflate agreement."
+            : "Local rules share vocabulary with the fixtures."}{" "}
+          These results do not establish accuracy on real customer traffic.
         </p>
         <p>
           Passing requires no classified failure and every rubric score at least

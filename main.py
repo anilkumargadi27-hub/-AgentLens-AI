@@ -120,10 +120,44 @@ def health():
     return {"ok": True, "commit": os.getenv("RENDER_GIT_COMMIT")}
 
 
+def benchmark_info(snapshot):
+    if "benchmark" not in snapshot:
+        return None
+    run = snapshot["benchmark"]
+    calls = run["calls"]
+    return {
+        "completed": run["completed"],
+        "requests": len(calls),
+        "cache_hits": sum(c["cached"] for c in calls),
+        "tokens": sum(c["input_tokens"] + c["output_tokens"] for c in calls),
+        "cost": round(sum(c["cost"] for c in calls), 7),
+        "macro_f1": round(
+            sum(r[2] for r in snapshot["meta"]["scores"])
+            / len(snapshot["meta"]["scores"]),
+            2,
+        ),
+    }
+
+
+@app.get("/api/benchmark")
+def download():
+    return FileResponse(
+        "results/run.json",
+        media_type="application/json",
+        filename="agentlens-benchmark.json",
+    )
+
+
 @app.get("/api/overview")
 def overview(u=Depends(user)):
     return {
-        **{k: v for k, v in data.items() if k not in ("dataset", "experiment")},
+        **{
+            k: v
+            for k, v in data.items()
+            if k not in ("dataset", "experiment", "benchmark", "tests")
+        },
+        "tests": [{"text": t["text"], "passed": t["passed"]} for t in data["tests"]],
+        "benchmark": benchmark_info(data),
         "role": u["role"],
         "nodes": names,
         "available": bool(os.getenv("GEMINI_API_KEY")),

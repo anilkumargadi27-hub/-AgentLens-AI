@@ -77,9 +77,17 @@ with sync_playwright() as w:
                 page.keyboard.press("Escape")
             if i == 3:
                 role("admin")
-                click("Approve and promote")
-                verify("Promoted v2")
-                click("Roll back to v1")
+                promote = page.get_by_role(
+                    "button", name="Approve and promote", exact=True
+                )
+                promote.wait_for()
+                if page.get_by_text("Gate blocked", exact=False).count():
+                    assert promote.is_disabled()
+                    click("Reject")
+                else:
+                    click("Approve and promote")
+                    verify("Promoted v2")
+                    click("Roll back to v1")
                 verify("Rejected v2")
             if i == 5:
                 role("analyst")

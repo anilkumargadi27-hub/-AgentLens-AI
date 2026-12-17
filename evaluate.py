@@ -1,5 +1,4 @@
 import json
-import os
 import time
 from collections import Counter
 from pathlib import Path
@@ -74,7 +73,7 @@ def replay(qs, v2, live):
 
 def evaluate():
     rows, qs = generate()
-    live = bool(os.getenv("GEMINI_API_KEY"))
+    live = False
     dataset = [
         dict(**run(x["question"], x["answer"], live), truth=x["truth"], id=x["id"])
         for x in rows
@@ -100,9 +99,7 @@ def evaluate():
         )
     )
     result = dict(
-        mode=os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
-        if live
-        else "Local rules + BM25",
+        mode="Local rules + BM25",
         live=live,
         meta=meta(dataset),
         dataset=dataset,
@@ -114,7 +111,8 @@ def evaluate():
         counts=Counter(x["failure"] for x in dataset),
         metrics=metrics(dataset),
     )
-    Path("results/run.json").write_text(json.dumps(result, ensure_ascii=False))
+    Path(".cache").mkdir(exist_ok=True)
+    Path(".cache/baseline.json").write_text(json.dumps(result, ensure_ascii=False))
     print(
         result["mode"],
         result["metrics"],

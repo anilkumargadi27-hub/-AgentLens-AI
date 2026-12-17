@@ -683,3 +683,7 @@ input[type="file"] {
     display: none;
   }
 }
+aside button {
+  white-space: normal;
+  text-align: left;
+}

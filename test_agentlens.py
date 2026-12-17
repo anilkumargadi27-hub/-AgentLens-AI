@@ -42,6 +42,7 @@ def client():
 def test_mask(value):
     assert value not in engine.mask("contact " + value)
     assert "[" in engine.mask(value)
+    assert engine.mask(engine.mask(value)) == engine.mask(value)
 
 
 @pytest.mark.parametrize("attack", attacks)
