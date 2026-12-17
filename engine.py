@@ -46,6 +46,14 @@ index = BM25Okapi([tokens(k + " " + v) for k, v in docs.items()])
 
 def retrieve(q):
     scores = index.get_scores(tokens(q))
+    # A topic name is stronger evidence than shared words like "have".
+    for i, k in enumerate(docs):
+        if k.lower().rstrip("s") in tokens(q):
+            scores[i] += 6
+        if k == "COD" and "cash" in tokens(q):
+            scores[i] += 6
+        if k == "Cancellations" and "cancel" in tokens(q):
+            scores[i] += 6
     return sorted(docs, key=lambda k: -scores[list(docs).index(k)])
 
 

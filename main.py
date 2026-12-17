@@ -55,7 +55,7 @@ def record(c, user, event):
             at=datetime.now(timezone.utc).isoformat(),
         )
     )
-    log.info("audit", role=user["role"], event=event)
+    log.info("audit", role=user["role"], action=event)
 
 
 with db.begin() as c:
