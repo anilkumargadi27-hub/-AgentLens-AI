@@ -64,10 +64,16 @@ with db.begin() as c:
             c.exec_driver_sql(
                 f"CREATE TRIGGER IF NOT EXISTS deny_{verb} BEFORE {verb} ON audit BEGIN SELECT RAISE(ABORT,'append only'); END"
             )
+    elif db.dialect.name == "postgresql":
+        c.exec_driver_sql("""CREATE OR REPLACE FUNCTION protect_agentlens_audit() RETURNS TRIGGER AS $$
+        BEGIN RAISE EXCEPTION 'audit is append only'; END; $$ LANGUAGE plpgsql""")
+        c.exec_driver_sql(
+            "CREATE OR REPLACE TRIGGER deny_audit_changes BEFORE UPDATE OR DELETE ON audit FOR EACH ROW EXECUTE FUNCTION protect_agentlens_audit()"
+        )
     data = json.loads(Path("results/run.json").read_text())
-    c.execute(runs.delete())
+    c.execute(runs.delete().where(runs.c.id == "baseline"))
     c.execute(runs.insert().values(id="baseline", data=data))
-    data = c.execute(sa.select(runs.c.data)).scalar_one()
+    data = c.execute(sa.select(runs.c.data).where(runs.c.id == "baseline")).scalar_one()
 
 
 class Login(BaseModel):
@@ -212,7 +218,12 @@ def analyze(request: Request, body: Input, u=Depends(user)):
         for mode in [True, False] if live else [False]:
             try:
                 for event in pipeline.stream(
-                    dict(**body.model_dump(), live=mode), stream_mode="updates"
+                    dict(
+                        question=mask(body.question),
+                        answer=mask(body.answer),
+                        live=mode,
+                    ),
+                    stream_mode="updates",
                 ):
                     yield "data: " + json.dumps(event) + "\n\n"
                 with db.begin() as c:
@@ -239,6 +250,17 @@ def analyze(request: Request, body: Input, u=Depends(user)):
     )
 
 
+@app.middleware("http")
+async def headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
 app.mount("/assets", StaticFiles(directory="frontend/dist/assets", check_dir=False))
 
 
@@ -247,3 +269,35 @@ def spa(path: str):
     if path.startswith("api/"):
         raise HTTPException(404)
     return FileResponse("frontend/dist/index.html")
+
+
+class Question(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+
+
+@app.post("/api/reply")
+@lim.limit("8/minute")
+def active_reply(request: Request, body: Question, u=Depends(user)):
+    """Exercise the approved prompt in this browser's sandbox."""
+    if u["role"] not in ("admin", "analyst"):
+        raise HTTPException(403)
+    from engine import clean, docs, retrieve
+
+    versions = prompts(u)
+    version = "v2" if versions["status"] == "Promoted v2" else "v1"
+    q = mask(body.question)
+    context = docs[retrieve(clean(q))[0]]
+    used = None
+    answer = context if version == "v2" else context.split(". ")[0] + "."
+    if os.getenv("GEMINI_API_KEY"):
+        from model import reply
+
+        try:
+            answer, used = reply(
+                q, versions[version], context if version == "v2" else ""
+            )
+        except Exception:
+            log.warning("using_local_reply")
+    with db.begin() as c:
+        record(c, u, "Generated reply with " + version)
+    return dict(answer=answer, version=version, usage=used)

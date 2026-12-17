@@ -141,11 +141,17 @@ def invoke(task, policy, body, schema):
                 with (CACHE / "usage.jsonl").open("a") as f:
                     f.write(json.dumps(stats) + "\n")
                 value = schema.model_validate_json(response.text)
-                value = (
-                    schema.model_validate_json(mask(value.model_dump_json()))
-                    if schema is Reply
-                    else value
-                )
+                if isinstance(value, Reply):
+                    value.answer = mask(value.answer)
+                if isinstance(value, Judge):
+                    value.rationale = mask(value.rationale)
+                if isinstance(value, Claims):
+                    for c in value.claims:
+                        if (
+                            c.source not in policy
+                            or c.span not in json.loads(body[6:-7])["agent"]
+                        ):
+                            raise ValueError("Invalid citation")
                 temp = dest.with_suffix(f".{threading.get_ident()}.tmp")
                 temp.write_text(json.dumps([value.model_dump(), stats]))
                 temp.replace(dest)

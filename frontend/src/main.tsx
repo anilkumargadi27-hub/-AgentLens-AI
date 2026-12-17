@@ -594,6 +594,7 @@ function Home({
         </div>
       </div>
       <Stages d={d} />
+      <RunTrend />
       <div className="panel">
         <div className="row">
           <h2>Recent evaluations</h2>
@@ -1111,6 +1112,44 @@ function Play({
     [msg, M] = state(""),
     [busy, B] = state(false);
   const active = get<Prompt>("prompts").data;
+  async function generateReply() {
+    B(true);
+    S([]);
+    R(undefined);
+    try {
+      const r = await api<{
+        answer: string;
+        version: string;
+        usage: null | {
+          cached: boolean;
+          cost: number;
+          ms: number;
+          input_tokens: number;
+          output_tokens: number;
+        };
+      }>("reply", { question: q });
+      A(r.answer);
+      M(
+        r.version +
+          " · " +
+          (r.usage
+            ? (r.usage.cached ? "Cached run" : "Gemini") +
+              " · " +
+              r.usage.input_tokens +
+              " in / " +
+              r.usage.output_tokens +
+              " out · " +
+              r.usage.ms +
+              " ms · est. $" +
+              r.usage.cost.toFixed(6)
+            : "Local policy retrieval"),
+      );
+    } catch (e) {
+      M(String(e));
+    } finally {
+      B(false);
+    }
+  }
   async function upload(f?: File) {
     if (!f) return;
     try {
@@ -1261,6 +1300,11 @@ function Play({
             accept=".txt,.json"
             onChange={(e) => upload(e.target.files?.[0])}
           />
+          {d.role !== "viewer" && (
+            <button disabled={busy || !q.trim()} onClick={generateReply}>
+              Generate with active prompt
+            </button>
+          )}
           {d.role === "viewer" ? (
             <button className="primary" onClick={() => login("analyst")}>
               Sign in as analyst
@@ -1438,5 +1482,74 @@ function Architecture({ d }: { d: Overview }) {
         <a href="/docs">Open API documentation ↗</a>
       </div>
     </>
+  );
+}
+
+function RunTrend() {
+  const query = get<Experiment>("experiments");
+  if (!query.data) return <Loading failed={query.isError} />;
+  const [a, b] = query.data.metrics;
+  const points = query.data.pairs.flatMap((_, i, pairs) =>
+    (i + 1) % 5 === 0 || i === pairs.length - 1
+      ? [
+          {
+            n: i + 1,
+            ...Object.fromEntries(
+              [0, 1].map((j) => [
+                "v" + (j + 1),
+                (100 *
+                  pairs.slice(0, i + 1).filter((x) => x.versions[j].check.pass)
+                    .length) /
+                  (i + 1),
+              ]),
+            ),
+          },
+        ]
+      : [],
+  );
+  return (
+    <div className="panel">
+      <div className="row">
+        <h2>Experiment trend</h2>
+        <small>Cumulative pass rate · paired replay</small>
+      </div>
+      <p>
+        <span style={{ color: "var(--accent)" }}>v1 · {a.rate}%</span> &nbsp; /
+        &nbsp; <span style={{ color: "var(--mint)" }}>v2 · {b.rate}%</span>
+      </p>
+      <div className="chart">
+        <ResponsiveContainer
+          width="100%"
+          height="100%"
+          minWidth={1}
+          minHeight={1}
+        >
+          <AreaChart data={points} margin={{ left: -18, right: 16, top: 10 }}>
+            <CartesianGrid stroke="var(--line)" vertical={false} />
+            <XAxis dataKey="n" axisLine={false} tickLine={false} />
+            <YAxis domain={[0, 100]} tickLine={false} axisLine={false} />
+            <Tooltip
+              contentStyle={{
+                background: "var(--panel)",
+                border: "1px solid var(--line)",
+              }}
+              formatter={(v) => Number(v).toFixed(2) + "%"}
+              labelFormatter={(v) => v + " questions"}
+            />
+            {["v1", "v2"].map((k, i) => (
+              <Area
+                type="linear"
+                dataKey={k}
+                key={k}
+                stroke={colors[i]}
+                fill={colors[i]}
+                fillOpacity={0.06}
+                strokeWidth={2}
+              />
+            ))}
+          </AreaChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
   );
 }

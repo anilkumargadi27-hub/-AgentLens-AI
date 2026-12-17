@@ -163,3 +163,55 @@ def test_routes(client):
         ).json()["question"]
         == "[EMAIL]"
     )
+
+
+def test_active_prompt(client, monkeypatch):
+    monkeypatch.setitem(main.data["experiment"], "blocked", [])
+
+    def ask():
+        return client.post("/api/reply", json={"question": "How do I return my shoes?"})
+
+    assert ask().status_code == 403
+    client.post("/api/auth/demo-login", json={"role": "admin"})
+    a = ask().json()
+    assert a["version"] == "v1"
+    assert client.post("/api/prompts/approve").status_code == 200
+    b = ask().json()
+    assert b["version"] == "v2" and b["answer"] != a["answer"]
+    assert "7 days" in b["answer"]
+    client.post("/api/prompts/reject")
+    assert ask().json()["version"] == "v1"
+
+
+def test_sdk_boundary(tmp_path, monkeypatch):
+    """Exercise the installed SDK's request types with a network-free test double."""
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from google import genai
+
+    monkeypatch.setattr(model, "CACHE", tmp_path)
+    monkeypatch.setenv("GEMINI_API_KEY", "fixture")
+    calls = []
+
+    def generate(**kwargs):
+        calls.append(kwargs)
+        assert "a@example.org" not in kwargs["contents"]
+        assert "[EMAIL]" in kwargs["contents"]
+        assert kwargs["config"].response_json_schema
+        return SimpleNamespace(
+            text=json.dumps({"answer": "Write to a@example.org"}),
+            usage_metadata=SimpleNamespace(total_token_count=20, prompt_token_count=12),
+        )
+
+    def factory(**kwargs):
+        return nullcontext(
+            SimpleNamespace(models=SimpleNamespace(generate_content=generate))
+        )
+
+    monkeypatch.setattr(genai, "Client", factory)
+    for cached in [False, True]:
+        answer, usage = model.reply("Help a@example.org", "support", "")
+        assert "[EMAIL]" in answer and usage["cached"] == cached
+        assert usage["output_tokens"] == 8
+    assert len(calls) == 1
