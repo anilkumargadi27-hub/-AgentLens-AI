@@ -1,8 +1,11 @@
-import json, os, time
-from pathlib import Path
+import json
+import os
+import time
 from collections import Counter
-from fixtures import generate, labels, attacks
-from engine import pipeline, run, retrieve, docs, metrics, v1
+from pathlib import Path
+
+from engine import docs, metrics, pipeline, retrieve, run, v1
+from fixtures import attacks, generate, labels
 
 
 def meta(rows):
